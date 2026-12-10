@@ -1,6 +1,9 @@
+# ruff: noqa: PT009, PT027  # unittest-style assertions are intentional here
 """Verify record_manager consumes Precog.snapshot instead of decide_queue directly."""
 
 import asyncio
+import os
+import tempfile
 import unittest
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -395,6 +398,88 @@ class RecordManagerPrecogConsumption(unittest.TestCase):
             self.assertNotIn(recording.rec_id, manager._predictor_last_offline_result_at)
             self.assertNotIn(recording.rec_id, manager.active_recorders)
             self.assertNotIn(recording, GlobalRecordingState.recordings)
+
+        asyncio.run(_run())
+
+
+
+class CheckIfLiveUsesCurrentGlobalSavePath(unittest.TestCase):
+    """A stored recording_dir must not override the current global save path."""
+
+    def setUp(self):
+        GlobalRecordingState.recordings = []
+
+    def tearDown(self):
+        GlobalRecordingState.recordings = []
+
+    def test_recording_info_uses_current_global_save_path(self):
+        class _StopAfterRecorderInitError(Exception):
+            pass
+
+        captured = {}
+
+        class _FakeRecorder:
+            def __init__(self, app, recording, recording_info):
+                captured.update(recording_info)
+
+            async def fetch_stream(self):
+                raise _StopAfterRecorderInitError
+
+        async def _run():
+            with tempfile.TemporaryDirectory() as tmp_root:
+                global_dir = os.path.join(tmp_root, "global-recordings")
+                os.makedirs(global_dir)
+                stale_dir = os.path.join(tmp_root, "stale-recording-dir")
+                os.makedirs(stale_dir)
+
+                app = MagicMock()
+                app.settings.user_config.get = _settings_get
+                app.settings.get_video_save_path = lambda: global_dir
+                app.config_manager.config_path = tmp_root
+                app.config_manager.load_recordings_config.return_value = []
+                app.language_manager.language = {
+                    "recording_manager": {},
+                    "video_quality": {},
+                    "stream_manager": {},
+                }
+                app.language_manager.add_observer = MagicMock()
+                app.event_bus.publish = MagicMock()
+                app.event_bus.run_task = MagicMock()
+
+                manager = RecordingManager(app)
+
+                for name in list(manager._pool_workers):
+                    for task in manager._pool_workers[name]:
+                        task.cancel()
+                        try:
+                            await task
+                        except (asyncio.CancelledError, RuntimeError):
+                            pass
+                    manager._pool_workers[name] = []
+                manager._adaptive_monitor.cancel()
+                try:
+                    await manager._adaptive_monitor
+                except (asyncio.CancelledError, RuntimeError):
+                    pass
+
+                recording = _make_recording(
+                    url="https://www.douyu.com/1234", recording_dir=stale_dir
+                )
+                recording.platform = "Douyu Live"
+                recording.platform_key = "douyu"
+                recording.is_checking = False
+                GlobalRecordingState.recordings = [recording]
+
+                with (
+                    patch("app.core.recording.record_manager.LiveStreamRecorder", _FakeRecorder),
+                    patch("app.core.recording.record_manager.asyncio.sleep", new=AsyncMock()),
+                    patch.object(manager, "check_free_space", new=AsyncMock()),
+                ):
+                    with self.assertRaises(_StopAfterRecorderInitError):
+                        await manager.check_if_live(recording)
+
+                self.assertEqual(captured["output_dir"], global_dir)
+                self.assertNotEqual(captured["output_dir"], stale_dir)
 
         asyncio.run(_run())
 

@@ -3,7 +3,6 @@ Qt Add Stream Dialog for StreamCapEvo — Expanded Version.
 """
 
 import ctypes
-import os
 import sys
 import uuid
 from datetime import datetime
@@ -11,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QComboBox, QFrame, QMessageBox, QCheckBox,
-    QSpinBox, QTimeEdit, QTabWidget, QWidget, QFileDialog,
+    QSpinBox, QTimeEdit, QTabWidget, QWidget,
     QGroupBox, QFormLayout
 )
 
@@ -47,9 +46,6 @@ class QtAddStreamDialog(QDialog):
         theme_manager.themeChanged.connect(self._on_theme_changed)
         if self.is_edit:
             self._fill_data()
-        else:
-            # Set default path
-            self.dir_input.setText(self.app.settings.get_video_save_path())
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -121,17 +117,6 @@ class QtAddStreamDialog(QDialog):
         self.name_input = QLineEdit()
         self.name_input.setPlaceholderText(tr("add_stream_dialog.streamer_name_placeholder", default="Optional: Custom Name"))
         form.addRow(f"{tr('add_stream_dialog.streamer_name', default='Streamer Name')}:", self.name_input)
-
-        # Directory
-        self.dir_input = QLineEdit()
-        self.dir_browse_btn = QPushButton(tr("add_stream_dialog.browse", default="Browse..."))
-        self.dir_browse_btn.setFixedWidth(80)
-        self.dir_browse_btn.clicked.connect(self._on_browse_dir)
-        
-        dir_lay = QHBoxLayout()
-        dir_lay.addWidget(self.dir_input)
-        dir_lay.addWidget(self.dir_browse_btn)
-        form.addRow(f"{tr('add_stream_dialog.save_folder', default='Save Folder')}:", dir_lay)
 
         lay.addLayout(form)
         lay.addStretch()
@@ -219,7 +204,6 @@ class QtAddStreamDialog(QDialog):
         rec = self.recording
         self.url_input.setText(rec.url)
         self.name_input.setText(rec.streamer_name)
-        self.dir_input.setText(getattr(rec, "recording_dir", "") or "")
         
         # Quality
         q_val = getattr(rec, "quality", "OD")
@@ -264,15 +248,6 @@ class QtAddStreamDialog(QDialog):
         except (ValueError, OverflowError):
             return default
 
-    def _on_browse_dir(self):
-        path = QFileDialog.getExistingDirectory(
-            self,
-            tr("add_stream_dialog.select_save_directory", default="Select Save Directory"),
-            self.dir_input.text(),
-        )
-        if path:
-            self.dir_input.setText(path)
-
     def _on_save_clicked(self):
         url = self.url_input.text().strip()
         if not url:
@@ -287,7 +262,6 @@ class QtAddStreamDialog(QDialog):
         data = {
             "url": url,
             "streamer_name": self.name_input.text().strip() or tr("recording_dialog.live_room", default="Live Room"),
-            "recording_dir": self.dir_input.text().strip(),
             "quality": self.qualities.get(quality_label, "OD"),
             "record_format": self.format_combo.currentText(),
             "segment_record": self.segment_check.isChecked(),
@@ -371,7 +345,7 @@ class QtAddStreamDialog(QDialog):
             scheduled_recording=data["scheduled_recording"],
             scheduled_start_time=data["scheduled_start_time"],
             monitor_hours=data["monitor_hours"],
-            recording_dir=data["recording_dir"],
+            recording_dir=None,
             enabled_message_push=data["enabled_message_push"],
             is_favorite=data["is_favorite"],
             only_notify_no_record=False,

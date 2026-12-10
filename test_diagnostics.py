@@ -117,7 +117,7 @@ class LiveStreamRecorderObserverCleanupTests(unittest.TestCase):
         app.settings.cookies_config = {}
         app.subprocess_start_up_info = None
         app.event_bus = MagicMock()
-        app.record_manager = MagicMock(spec=["active_recorders"])
+        app.record_manager = MagicMock(spec=["active_recorders", "persist_recordings"])
         app.record_manager.active_recorders = {}
 
         recording_info = {"output_dir": os.getcwd()}
