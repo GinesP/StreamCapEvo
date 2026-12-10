@@ -1,4 +1,7 @@
 import abc
+import re
+import subprocess
+from functools import lru_cache
 
 DEFAULT_CONFIG = {
     "rw_timeout": "15000000",
@@ -20,6 +23,26 @@ FFMPEG_USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 11; SAMSUNG SM-G973U) AppleWebKit/537.36 (KHTML, like Gecko) "
     "SamsungBrowser/14.2 Chrome/87.0.4280.141 Mobile Safari/537.36"
 )
+
+
+@lru_cache(maxsize=1)
+def _supports_input_thread_queue() -> bool:
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-version"],
+            capture_output=True,
+            check=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=2,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+    version = re.match(r"ffmpeg version n?(\d+)", result.stdout)
+    # FFmpeg 9 made thread_queue_size output-only. Keep legacy behavior for unknown builds.
+    return version is None or int(version[1]) < 9
 
 
 class FFmpegCommandBuilder(abc.ABC):
@@ -67,6 +90,7 @@ class FFmpegCommandBuilder(abc.ABC):
         :return: List of strings representing the FFmpeg command components.
         """
         config = OVERSEAS_CONFIG if self.is_overseas else DEFAULT_CONFIG
+        input_queue = ["-thread_queue_size", "1024"] if _supports_input_thread_queue() else []
         command = [
             "ffmpeg",
             "-y",
@@ -76,7 +100,7 @@ class FFmpegCommandBuilder(abc.ABC):
             "-hide_banner",
             "-user_agent", FFMPEG_USER_AGENT,
             "-protocol_whitelist", "rtmp,crypto,file,http,https,tcp,tls,udp,rtp,httpproxy",
-            "-thread_queue_size", "1024",
+            *input_queue,
             "-analyzeduration", config["analyzeduration"],
             "-probesize", config["probesize"],
             "-fflags", "+discardcorrupt+igndts",
